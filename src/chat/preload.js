@@ -1,40 +1,10 @@
 // 채팅 창(대화 하나만 띄운 창)에 붙는 preload.
 // 대화 헤더·메시지·입력창만 남기고 왼쪽 메뉴, 대화 목록, 하단 탭바를 숨긴다.
 // Instagram 클래스 이름은 자주 바뀌므로 모양과 위치로 판정한다. 판정이 빗나가면 숨기지 못할 뿐 채팅은 그대로 된다.
-// 숨기기는 DOM만 만지므로 isolated world에서 한다. 읽음 막기만 페이지 세계에 코드를 넣는다.
-const { contextBridge, ipcRenderer, webFrame } = require('electron');
-
-// 읽음 막기: 창에 포커스가 없으면 페이지에 "숨겨진 탭"으로 보이게 한다.
-// Instagram은 대화가 열려 있고 화면이 보이면 새 메시지를 바로 읽음 처리하는데,
-// 다른 창을 보고 있어도 이 창이 화면에 떠 있으면 visible이라 읽음이 되어 버렸다.
-// 포커스가 돌아오면 visibilitychange를 보내 그때 읽음 처리되게 한다(카카오톡처럼 창을 봐야 읽음).
-let activeHandler = null;
-contextBridge.exposeInMainWorld('__instaDMChat', { onActive: (cb) => { activeHandler = cb; } });
-ipcRenderer.on('chat:active', (_e, on) => {
-  if (typeof activeHandler === 'function') activeHandler(!!on);
-});
-
-webFrame.executeJavaScript(`(() => {
-  const bridge = window.__instaDMChat;
-  if (!bridge || window.__instaDMChatInstalled) return;
-  window.__instaDMChatInstalled = true;
-  let active = true;
-  const proto = Document.prototype;
-  const realVis = Object.getOwnPropertyDescriptor(proto, 'visibilityState').get;
-  const realHidden = Object.getOwnPropertyDescriptor(proto, 'hidden').get;
-  const realHasFocus = proto.hasFocus;
-  Object.defineProperty(proto, 'visibilityState', { configurable: true,
-    get() { return active ? realVis.call(this) : 'hidden'; } });
-  Object.defineProperty(proto, 'hidden', { configurable: true,
-    get() { return active ? realHidden.call(this) : true; } });
-  proto.hasFocus = function () { return active && realHasFocus.call(this); };
-  bridge.onActive((on) => {
-    if (on === active) return;
-    active = on;
-    document.dispatchEvent(new Event('visibilitychange'));
-    window.dispatchEvent(new Event(on ? 'focus' : 'blur'));
-  });
-})();`).catch(() => {});
+// 숨기기는 DOM만 만지므로 isolated world에서 한다. 읽음 막기(포커스 없으면 숨김으로 보이기)는 main.js의
+// installReadGuard/setPageActive가 페이지 세계에 직접 넣는다. 여기에 다시 넣지 않는다.
+// 메뉴 막대 숨기기(hide, hideNav)는 instagram/preload.js에도 같은 코드가 있다. 판정을 고치면 둘 다 고친다.
+const { ipcRenderer } = require('electron');
 
 const HIDDEN = 'data-insta-dm-hidden';
 

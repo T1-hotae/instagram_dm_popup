@@ -168,9 +168,9 @@ ipcRenderer.on('watcher:check', () => scheduleCheck('unread', 500));
 
 /* ================= 2순위: 화면 목록 읽기 ================= */
 
-const notifiedRows = new Map(); // 대화 이름 → 마지막으로 알린 메시지 미리보기
+const notifiedRows = new Map(); // 대화 이름 → 마지막으로 알린 메시지 미리보기의 키(keyOf, 시간 글자 없음)
 const typingNow = new Set(); // 지금 입력 중인 대화
-const lastPreview = new Map(); // 대화 이름 → 입력 중이 아닐 때의 마지막 미리보기 (읽음 여부 무관)
+const lastPreview = new Map(); // 대화 이름 → 입력 중이 아닐 때의 마지막 미리보기 키 (읽음 여부 무관)
 let domSeeded = false;
 let lastCount = 0;
 
@@ -180,6 +180,10 @@ const ACTIVE = /활동|Active/i; // 읽은 대화 미리보기 자리의 "활동
 const TIME_SUFFIX =/\s*[·•]\s*[^·•]{1,8}$/; // " · 1분" 같은 시간 표시
 // 시간이 따로 줄에 붙어 " 1분", " 방금"으로 끝나는 경우. 미리보기로 상태를 비교하므로 매분 바뀌는 글자는 꼭 지운다.
 const TIME_TAIL = /\s+(방금|지금|\d+\s*(초|분|시간|일|주)(\s*전)?|now|\d+\s*[smhdw])$/i;
+// 비교용: 위치와 관계없이 시간 글자를 지운다. 끝에서만 지우는 위 둘은 시간 뒤에 다른 글자가 붙으면 빗나가서
+// 매분 같은 메시지를 다시 알렸다(10-30, 11-04, 11-11 세 번). 표시용 preview는 그대로 두고 이 키로만 "이미 알렸는지"를 본다.
+const TIME_ANY = /\s*[·•]?\s*(방금(\s*전)?|지금|어제|\d+\s*(초|분|시간|일|주|개월)(\s*전)?|now|\d+\s*(s|m|h|d|w|min|mins|hr|hrs)\b)/gi;
+const keyOf = (preview) => preview.replace(TIME_ANY, '').replace(/\s+/g, ' ').trim();
 
 function rowCandidates() {
   const links = [...document.querySelectorAll('a[href*="/direct/t/"]')];
@@ -260,16 +264,19 @@ function scanDom() {
       continue;
     }
     const wasTyping = typingNow.delete(r.name);
+    const key = keyOf(r.preview);
     const before = lastPreview.get(r.name);
-    lastPreview.set(r.name, r.preview);
+    lastPreview.set(r.name, key);
     const theirs = !MINE.test(r.preview);
+    const notified = notifiedRows.get(r.name);
     let change = '';
-    if (r.unread && theirs && notifiedRows.get(r.name) !== r.preview) change = 'msg';
-    else if (wasTyping && theirs && before !== undefined && before !== r.preview && !ACTIVE.test(r.preview)
-      && notifiedRows.get(r.name) !== r.preview) change = 'msg-read';
+    if (r.unread && theirs && notified !== key) change = 'msg';
+    else if (wasTyping && theirs && before !== undefined && before !== key && !ACTIVE.test(r.preview)
+      && notified !== key) change = 'msg-read';
     if (change) {
-      notifiedRows.set(r.name, r.preview);
-      if (domSeeded) status({ source: 'dom', change });
+      notifiedRows.set(r.name, key);
+      // renotify: 이미 알린 대화를 다시 알림. 1분 간격으로 반복되면 TIME_ANY가 못 지우는 시간 형식이 있는 것
+      if (domSeeded) status({ source: 'dom', change, ...(notified !== undefined ? { renotify: true } : {}) });
       fresh.push([r, 'msg']);
     } else {
       if (!r.unread && notifiedRows.delete(r.name) && domSeeded) status({ source: 'dom', change: 'clear' });

@@ -2,6 +2,7 @@
 // 1) 웹 Notification API를 가로채 메인 프로세스로 보내고 (→ 우측 하단 팝업)
 // 2) 탭 제목의 "(N)" 읽지 않음 숫자를 감시하고
 // 3) 받은편지함 목록의 프로필 사진 클릭을 스토리 대신 대화 열기로 바꾼다.
+// 4) 설정 "DM 화면만 보기"가 켜져 있으면 Instagram 메뉴 막대(홈·검색·릴스 탭)를 숨긴다.
 //
 // preload는 페이지와 다른 JS 세계(isolated world)에서 돈다. 그래서 페이지의 window.Notification을
 // 바꾸려면 webFrame.executeJavaScript로 페이지 세계에 코드를 넣고, 그 코드는 contextBridge로
@@ -160,4 +161,51 @@ window.addEventListener('DOMContentLoaded', () => {
   new MutationObserver(reportUnread).observe(document.head, {
     subtree: true, childList: true, characterData: true,
   });
+});
+
+// DM 화면만 보기: 메뉴 막대 숨기기. chat/preload.js의 hide·hideNav와 같은 판정(샌드박스 preload는 파일을 공유할 수 없어
+// 그대로 옮겨 적음, 판정을 고치면 둘 다 고친다). 대화 목록 열·아래 여백 처리는 받은편지함을 망가뜨릴 수 있어 가져오지 않는다.
+// 클래스 이름이 아니라 모양으로 판정하므로 빗나가면 안 숨겨질 뿐이다. DOM만 만지므로 isolated world에서 한다.
+const HIDDEN = 'data-insta-dm-hidden';
+let dmOnly = false;
+let navTimer = null;
+
+function hide(el) {
+  if (el.hasAttribute(HIDDEN)) return;
+  el.setAttribute(HIDDEN, '');
+  el.style.setProperty('display', 'none', 'important');
+}
+
+// 메뉴 막대: 탐색·릴스 링크에서 위로 올라가며 "막대 모양"(세로로 좁고 길거나, 가로로 납작함)인 가장 바깥 칸
+function hideNav() {
+  document.querySelectorAll('a[href="/explore/"], a[href="/reels/"]').forEach((a) => {
+    let bar = null;
+    for (let n = a.parentElement; n && n !== document.body; n = n.parentElement) {
+      const r = n.getBoundingClientRect();
+      if ((r.width <= 260 && r.height > 300) || r.height <= 70) bar = n;
+      else break;
+    }
+    if (bar) hide(bar);
+  });
+}
+
+function scanNav() {
+  navTimer = null;
+  if (!dmOnly) return;
+  try { hideNav(); } catch { /* 화면 구조가 바뀜. 숨기지 않은 채로 둔다 */ }
+}
+const scanNavSoon = () => { if (dmOnly && !navTimer) navTimer = setTimeout(scanNav, 200); };
+
+ipcRenderer.on('ig:dm-only', (_e, on) => {
+  dmOnly = !!on;
+  if (dmOnly) return scanNav();
+  document.querySelectorAll('[' + HIDDEN + ']').forEach((el) => {
+    el.removeAttribute(HIDDEN);
+    el.style.removeProperty('display');
+  });
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  new MutationObserver(scanNavSoon).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('resize', scanNavSoon);
 });

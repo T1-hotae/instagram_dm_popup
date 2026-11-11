@@ -31,7 +31,8 @@ if (!app.requestSingleInstanceLock()) {
 /* ---------------- 설정 ---------------- */
 
 const settingsPath = () => path.join(app.getPath('userData'), 'settings.json');
-const defaults = { notify: true, sound: true, preview: true, chatWindow: true };
+// readOnFocus: 창을 보고 있을 때만 읽음 처리(포커스가 없으면 페이지에 숨김으로 보임). dmOnly: Instagram 메뉴 막대 숨기기
+const defaults = { notify: true, sound: true, preview: true, chatWindow: true, readOnFocus: true, dmOnly: true };
 let settings = { ...defaults };
 
 function loadSettings() {
@@ -219,6 +220,16 @@ function createMainWindow() {
   wc.on('did-navigate', onMainNavigate);
   wc.on('did-navigate-in-page', onMainNavigate);
   wc.on('did-finish-load', syncTheme);
+
+  // 읽음 막기: 메인 창에 대화가 열려 있을 때("대화를 새 창에서 열기"를 껐을 때)만 포커스를 따른다.
+  // 받은편지함에서는 손대지 않는다(숨김으로 속이면 Instagram이 페이지 알림을 더 띄워 팝업이 겹칠 수 있음).
+  wc.on('dom-ready', () => installReadGuard(wc));
+  const setMainActive = () => setPageActive(wc, 'main', !settings.readOnFocus || mainWindow.isFocused() || !threadIdOf(wc.getURL()));
+  ['focus', 'blur'].forEach((ev) => mainWindow.on(ev, setMainActive));
+  ['did-navigate', 'did-navigate-in-page', 'did-finish-load'].forEach((ev) => wc.on(ev, setMainActive));
+  mainWindow.setMainActive = setMainActive;
+  // DM만 보기: 메뉴 막대 숨기기 (instagram/preload.js)
+  wc.on('did-finish-load', () => wc.send('ig:dm-only', settings.dmOnly));
 
   guardLinks(wc, mainWindow, (url) => wc.loadURL(url));
   bindKeys(wc, () => mainWindow.close()); // Ctrl+W: X 버튼과 같이 트레이로 숨김
@@ -438,6 +449,47 @@ function showMain(url) {
   igView.webContents.focus();
 }
 
+/* ---------------- 읽음 막기 (보고 있을 때만 읽음 처리) ---------------- */
+
+// Instagram은 대화가 열려 있고 페이지가 visible이면 새 메시지를 바로 읽음 처리한다. 다른 창을 보고 있어도
+// 이 창이 화면에 떠 있으면 visible이라 읽음이 되어 버린다. 그래서 포커스가 없으면 페이지 세계의
+// document.visibilityState·hidden·hasFocus()를 숨김 값으로 바꾸고 visibilitychange를 보낸다.
+// 포커스가 돌아오면 원래 값으로 돌리고 다시 보내서 그때 읽음이 된다(카카오톡처럼 창을 봐야 읽음).
+// executeJavaScript는 페이지 세계에서 돌므로 preload 없이 채팅 창과 igView 둘 다 여기서 한 번에 다룬다.
+const READ_GUARD_JS = `(() => {
+  if (window.__instaDMActive) return;
+  let active = true;
+  const proto = Document.prototype;
+  const realVis = Object.getOwnPropertyDescriptor(proto, 'visibilityState').get;
+  const realHidden = Object.getOwnPropertyDescriptor(proto, 'hidden').get;
+  const realHasFocus = proto.hasFocus;
+  Object.defineProperty(proto, 'visibilityState', { configurable: true,
+    get() { return active ? realVis.call(this) : 'hidden'; } });
+  Object.defineProperty(proto, 'hidden', { configurable: true,
+    get() { return active ? realHidden.call(this) : true; } });
+  proto.hasFocus = function () { return active && realHasFocus.call(this); };
+  window.__instaDMActive = (on) => {
+    if (on === active) return;
+    active = on;
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event(on ? 'focus' : 'blur'));
+  };
+})();`;
+
+function installReadGuard(wc) {
+  wc.executeJavaScript(READ_GUARD_JS).catch(() => {});
+}
+
+// on = 페이지가 "보이는 상태"로 동작할지. 바뀔 때만 로그 (win: 'chat' | 'main')
+function setPageActive(wc, win, on) {
+  if (wc.isDestroyed()) return;
+  wc.executeJavaScript(`window.__instaDMActive && window.__instaDMActive(${on ? 'true' : 'false'})`).catch(() => {});
+  if (wc.pageActive !== on) {
+    wc.pageActive = on;
+    log('읽음 막기', { win, active: on });
+  }
+}
+
 /* ---------------- 채팅 창 (대화 하나만, 카카오톡 대화창처럼) ---------------- */
 
 // 창마다 Instagram 페이지가 통째로 떠서(약 200MB) 개수를 제한한다. 넘치면 가장 먼저 연 창을 닫는다.
@@ -555,11 +607,13 @@ function createChatWindow(loadUrl, chatId) {
   win.once('ready-to-show', showChat);
   if (chatId) setTimeout(showChat, 3000); // ready-to-show가 안 와도 창이 숨은 채 남지 않게
 
-  // 포커스가 없으면 페이지에 숨겨진 것으로 알려 읽음 처리를 막는다 (chat/preload.js)
-  const setActive = () => !wc.isDestroyed() && wc.send('chat:active', win.isFocused());
+  // 포커스가 없으면 페이지에 숨겨진 것으로 알려 읽음 처리를 막는다 (installReadGuard / setPageActive)
+  wc.on('dom-ready', () => installReadGuard(wc));
+  const setActive = () => setPageActive(wc, 'chat', !settings.readOnFocus || win.isFocused());
+  win.setActive = setActive;
   win.on('focus', setActive);
   win.on('blur', setActive);
-  wc.on('did-finish-load', setActive); // 새로고침하면 preload가 처음 상태(보임)로 돌아가므로 다시 알린다
+  wc.on('did-finish-load', setActive); // 새로고침하면 페이지가 처음 상태(보임)로 돌아가므로 다시 알린다
 
   // 이 대화 밖으로 나가는 이동(프로필 등)은 메인 창에서 열고 채팅 창은 대화에 남긴다.
   // 받은편지함으로 가는 것(모바일 화면의 ← 버튼)은 창 닫기로 본다.
@@ -901,11 +955,18 @@ function updateBadge() {
 }
 
 function menuTemplate() {
-  const toggle = (key) => () => {
+  const toggle = (key, after) => () => {
     settings[key] = !settings[key];
     saveSettings();
     refreshMenus();
+    if (after) after();
   };
+  // 설정을 바꾸면 떠 있는 창에 바로 적용한다 (창을 다시 열 필요 없음)
+  const applyReadOnFocus = () => {
+    [...chatWindows.values(), warmChat].forEach((w) => w && !w.isDestroyed() && w.setActive());
+    if (mainWindow) mainWindow.setMainActive();
+  };
+  const applyDmOnly = () => igView && igView.webContents.send('ig:dm-only', settings.dmOnly);
   const autoStart = app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
 
   return [
@@ -916,6 +977,8 @@ function menuTemplate() {
     { label: '알림 소리', type: 'checkbox', checked: settings.sound, click: toggle('sound') },
     { label: '메시지 미리보기', type: 'checkbox', checked: settings.preview, click: toggle('preview') },
     { label: '대화를 새 창에서 열기', type: 'checkbox', checked: settings.chatWindow, click: toggle('chatWindow') },
+    { label: '보고 있을 때만 읽음 처리', type: 'checkbox', checked: settings.readOnFocus, click: toggle('readOnFocus', applyReadOnFocus) },
+    { label: 'DM 화면만 보기', type: 'checkbox', checked: settings.dmOnly, click: toggle('dmOnly', applyDmOnly) },
     {
       label: 'Windows 시작 시 실행',
       type: 'checkbox',
