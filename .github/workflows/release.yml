@@ -1,0 +1,52 @@
+# main에 올라온 package.json 버전에 맞는 태그가 없으면, 설치 파일을 만들어 GitHub 릴리스로 올린다.
+# 본문은 RELEASE_NOTES.md. 태그는 기존 릴리스(1.0.4)처럼 v 없이 버전 그대로 쓴다.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 버전 확인
+        id: ver
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "$v" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "릴리스 $v 가 이미 있어서 건너뜀"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.skip != 'true'
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 설치 파일 만들기
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          npm ci
+          npx electron-builder --win nsis --publish never
+
+      - name: 릴리스 올리기
+        if: steps.ver.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${{ steps.ver.outputs.version }}
+          gh release create "$v" "dist/InstaDM-Setup-$v.exe" \
+            --target "$GITHUB_SHA" --title "InstaDM $v" --notes-file RELEASE_NOTES.md
