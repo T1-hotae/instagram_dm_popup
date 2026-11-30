@@ -24,19 +24,19 @@ test('isInstagram / isMetaLogin: 비슷한 가짜 도메인은 거른다', () =>
   assert.ok(!isMetaLogin('https://www.instagram.com/'));
 });
 
-const base = { notify: true, force: false, mainShown: false, chats: [], tag: 'thread:111', url: 'https://www.instagram.com/direct/t/111/' };
+const base = { notify: true, force: false, mainFocused: false, chats: [], tag: 'thread:111', url: 'https://www.instagram.com/direct/t/111/' };
 
-test('popupSkipReason: 메인 창이 떠 있으면 포커스와 상관없이 생략', () => {
-  assert.equal(popupSkipReason(base), '');
+test('popupSkipReason: 메인 창을 보고 있을(포커스) 때만 생략, 떠 있기만 하면 띄운다', () => {
+  assert.equal(popupSkipReason(base), '', '메인 창이 떠 있어도 다른 창으로 옮겼으면 띄움');
   assert.equal(popupSkipReason({ ...base, notify: false }), 'off');
-  assert.equal(popupSkipReason({ ...base, mainShown: true }), 'main-shown');
-  assert.equal(popupSkipReason({ ...base, mainShown: true, force: true }), '', '알림 테스트는 예외');
+  assert.equal(popupSkipReason({ ...base, mainFocused: true }), 'focus');
+  assert.equal(popupSkipReason({ ...base, mainFocused: true, force: true }), '', '알림 테스트는 예외');
   assert.equal(popupSkipReason({ ...base, notify: false, force: true }), 'off', '알림을 끄면 테스트도 안 뜬다');
 });
 
-test('popupSkipReason: 그 대화의 채팅 창이 떠 있을 때만 생략', () => {
-  assert.equal(popupSkipReason({ ...base, chats: [['111', true]] }), 'chat-shown');
-  assert.equal(popupSkipReason({ ...base, chats: [['111', false]] }), '', '최소화·숨김이면 띄움');
+test('popupSkipReason: 그 대화의 채팅 창을 보고 있을 때만 생략', () => {
+  assert.equal(popupSkipReason({ ...base, chats: [['111', true]] }), 'chat-focus');
+  assert.equal(popupSkipReason({ ...base, chats: [['111', false]] }), '', '채팅 창이 떠 있어도 포커스가 없으면 띄움');
   assert.equal(popupSkipReason({ ...base, chats: [['222', true]] }), '', '다른 사람 채팅 창');
   // 화면 읽기 알림은 주소가 없어 알아보지 못한다(알려진 한계)
   assert.equal(popupSkipReason({ ...base, tag: 'dm:someone', url: '', chats: [['111', true]] }), '');

@@ -57,7 +57,9 @@ function saveSettings() {
 const logPath = () => path.join(app.getPath('userData'), 'insta-dm.log');
 
 function log(...parts) {
-  const line = `[${new Date().toLocaleString('ko-KR')}] ${parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ')}\n`;
+  const text = parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ')
+    .replace(/\/t\/[^/"\s]+/g, '/t/ID'); // 대화 id는 어느 로그에서 오든 가린다(감시 창 경로로 새던 것, 11-30)
+  const line = `[${new Date().toLocaleString('ko-KR')}] ${text}\n`;
   try {
     const file = logPath();
     if (fs.existsSync(file) && fs.statSync(file).size > 300 * 1024) {
@@ -373,7 +375,7 @@ function createWatcherWindow() {
   // 로그인 화면이면 다시 불러오지 않고 메인 창 로그인이 끝나길 기다린다 (reloadWatcherSoon).
   watcherWindow.webContents.on('did-navigate', (_e, url) => {
     const p = new URL(url).pathname;
-    log('감시 창 이동', p);
+    log('감시 창 이동', p.replace(/\/t\/[^/]+/, '/t/ID')); // 대화 id는 로그에 남기지 않는다
     clearTimeout(watcherRetryTimer);
     if (!url.startsWith(INBOX_URL) && !p.startsWith('/accounts/') && !p.startsWith('/challenge')) {
       watcherRetryTimer = setTimeout(() => watcherWindow && !watcherWindow.isDestroyed() && watcherWindow.loadURL(INBOX_URL), 60000);
@@ -749,13 +751,13 @@ function showPopup(data) {
     }
     return;
   }
-  // 창이 화면에 떠 있으면(포커스가 없어도) 띄우지 않는다. 트레이로 숨기거나 최소화했을 때만 띄운다 (logic.js popupSkipReason)
-  const shown = (w) => !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized();
+  // 지금 보고 있는 창(포커스)일 때만 띄우지 않는다. 다른 창으로 옮겨 가면 떠 있어도 띄운다 (logic.js popupSkipReason)
+  const focused = (w) => !!w && !w.isDestroyed() && w.isVisible() && w.isFocused();
   const skip = popupSkipReason({
     notify: settings.notify,
     force: data.force,
-    mainShown: shown(mainWindow),
-    chats: [...chatWindows].map(([id, w]) => [id, shown(w)]),
+    mainFocused: focused(mainWindow),
+    chats: [...chatWindows].map(([id, w]) => [id, focused(w)]),
     tag: data.tag,
     url: data.url,
   });

@@ -10,7 +10,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white)
-![version](https://img.shields.io/badge/version-1.4.0-E1306C)
+![version](https://img.shields.io/badge/version-1.4.1-E1306C)
 
 ### [⬇️ Windows 설치 파일 받기](https://github.com/T1-hotae/instagram_dm_popup/releases/latest)
 
@@ -139,10 +139,10 @@ flowchart LR
 <details>
 <summary><b>팝업이 안 떠요</b></summary>
 
-1. 메인 창이 화면에 떠 있으면(다른 창 뒤에 있어도) 팝업을 띄우지 않습니다. 창을 X로 트레이에 숨기거나 최소화한 채로 확인하세요.
+1. InstaDM 창을 보고 있으면(포커스) 팝업을 띄우지 않습니다. 다른 창을 클릭해 둔 채로 확인하세요.
 2. 메뉴에서 **알림 받기**가 켜져 있는지, **알림 테스트**로 팝업이 뜨는지 봅니다.
 3. **알림 경로 점검**으로 감시 창이 받은편지함을 읽고 있는지 확인합니다.
-4. **로그 파일 열기**에서 `팝업 생략` 줄이 있으면 그 이유(`off`, `main-shown`, `chat-shown`, `dup`)를 봅니다.
+4. **로그 파일 열기**에서 `팝업 생략` 줄이 있으면 그 이유(`off`, `focus`, `chat-focus`, `dup`)를 봅니다.
 </details>
 
 <details>

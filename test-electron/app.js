@@ -46,17 +46,31 @@ t.test('시작: 메인 창과 감시 창이 받은편지함을 띄운다', async
   await sleep(2500); // 감시 창이 첫 화면을 기준으로 잡을 시간
 });
 
-t.test('메인 창이 떠 있으면(포커스 없어도) 새 DM 팝업을 띄우지 않는다', async () => {
-  mainWin().showInactive();
-  await setRow('friend_a', '메인 떠 있을 때 · 방금');
-  await waitFor(() => logHas('팝업 생략 {"reason":"main-shown"}'), '로그 main-shown');
-  assert.equal(popups().length, 0);
+// 포커스는 CI에서 실제로 주고받기 어려워 isFocused를 바꿔 끼운다
+t.test('메인 창을 보고 있으면(포커스) 새 DM 팝업을 띄우지 않는다', async () => {
+  const w = mainWin();
+  w.showInactive();
+  w.isFocused = () => true;
+  try {
+    await setRow('friend_a', '메인 보고 있을 때 · 방금');
+    await waitFor(() => logHas('팝업 생략 {"reason":"focus"}'), '로그 focus');
+    assert.equal(popups().length, 0);
+  } finally {
+    delete w.isFocused;
+  }
 });
 
-t.test('메인 창을 숨기면 새 DM 팝업이 뜬다', async () => {
-  mainWin().hide();
-  await setRow('friend_b', '숨겼을 때 · 방금');
-  await waitFor(() => popups().length === 1, '팝업 1개');
+t.test('메인 창이 떠 있어도 다른 창으로 옮겨 가면 새 DM 팝업이 뜬다', async () => {
+  const w = mainWin();
+  w.isFocused = () => false;
+  try {
+    assert.equal(w.isVisible(), true);
+    await setRow('friend_b', '다른 창 볼 때 · 방금');
+    await waitFor(() => popups().length === 1, '팝업 1개');
+  } finally {
+    delete w.isFocused;
+    w.hide(); // 뒤 테스트는 메인 창이 숨은 상태에서 본다
+  }
 });
 
 t.test('팝업을 누르면 그 사람 채팅 창이 열리고 감시 창은 받은편지함으로 돌아간다', async () => {
@@ -127,6 +141,17 @@ t.test('감시 창은 대화 화면에 머물지 않는다(늘 보임이라 머�
   await waitFor(() => logHas('감시 창 대화 이동 {"pending":false}'), '로그 감시 창 대화 이동');
   await waitFor(() => atInbox(watcherWc()), '감시 창 받은편지함');
   assert.equal(chatFor('1003'), undefined, '팝업 클릭이 아니면 채팅 창을 열지 않는다');
+  // 페이지 안 이동이 아니라 주소를 통째로 불러온 경우도 (1.3.0 로그에 이 경로로 대화 id가 남았다)
+  const marker = logText().length;
+  watcherWc().loadURL(`${IG}/direct/t/1003/`);
+  await waitFor(() => logText().slice(marker).includes('감시 창 대화 이동'), '완전 이동도 감지');
+  await waitFor(() => atInbox(watcherWc()), '감시 창 받은편지함');
+});
+
+t.test('로그 파일에 대화 id가 남지 않는다(모두 /t/ID로 가림)', async () => {
+  const text = logText();
+  assert.ok(text.includes('/t/ID'), '대화 이동 로그가 있어야 확인이 된다');
+  assert.equal(/\/t\/(?!ID\b)[\w.-]+/.test(text), false, '가리지 않은 대화 id');
 });
 
 app.whenReady().then(() => t.run());

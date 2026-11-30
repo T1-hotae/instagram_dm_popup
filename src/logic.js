@@ -31,13 +31,14 @@ function isMetaLogin(url) {
   }
 }
 
-// 팝업을 띄우지 않을 이유 ('' = 띄움). chats = [[대화 id, 화면에 떠 있는지], ...], force = 알림 테스트
-// 창이 화면에 떠 있으면(포커스가 없어도) 띄우지 않는다. 그 대화의 채팅 창은 주소를 아는 알림만 알아본다.
-function popupSkipReason({ notify, force, mainShown, chats, tag, url }) {
+// 팝업을 띄우지 않을 이유 ('' = 띄움). chats = [[대화 id, 포커스가 있는지], ...], force = 알림 테스트
+// 지금 보고 있는 창(포커스)일 때만 생략한다. 창이 떠 있어도 다른 창으로 옮겨 갔으면 띄운다(11-30 1.4.0의 "떠 있으면 생략"은 되돌림).
+// 그 대화의 채팅 창은 주소를 아는 알림만 알아본다.
+function popupSkipReason({ notify, force, mainFocused, chats, tag, url }) {
   if (!notify) return 'off';
-  if (!force && mainShown) return 'main-shown';
+  if (!force && mainFocused) return 'focus';
   const where = `${tag || ''} ${url || ''}`;
-  if (chats.some(([id, shown]) => shown && id && where.includes(id))) return 'chat-shown';
+  if (chats.some(([id, focused]) => focused && id && where.includes(id))) return 'chat-focus';
   return '';
 }
 
