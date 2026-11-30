@@ -10,7 +10,7 @@
 
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white)
-![version](https://img.shields.io/badge/version-1.3.0-E1306C)
+![version](https://img.shields.io/badge/version-1.4.0-E1306C)
 
 ### [⬇️ Windows 설치 파일 받기](https://github.com/T1-hotae/instagram_dm_popup/releases/latest)
 
@@ -58,6 +58,7 @@ npm start
 | 명령 | 하는 일 |
 |---|---|
 | `npm start` | 앱 실행 |
+| `npm test` | 판정 로직 테스트 (`test/`, Node 내장 테스트) |
 | `npm run test-popup` | 로그인 없이 알림 팝업 모양만 확인 |
 | `npm run dist` | 설치 파일(NSIS) 만들기 → `dist/` |
 | `npm run dist:portable` | 설치 없이 실행하는 portable .exe 만들기 |
@@ -78,7 +79,7 @@ flowchart LR
         DOM["② 안 되면 대화 목록 글자 읽기"]
         API -. 실패 .-> DOM
     end
-    IG -- "웹 알림 · 탭 제목 (N)" --> MAIN{{"main.js<br/>중복 · 포커스 판정"}}
+    IG -- "웹 알림 · 탭 제목 (N)" --> MAIN{{"main.js<br/>중복 · 창 표시 판정"}}
     API -- "새 DM" --> MAIN
     DOM -- "새 DM · 입력 중" --> MAIN
     MAIN --> POP["💬 오른쪽 아래 팝업"]
@@ -101,7 +102,7 @@ flowchart LR
 |---|---|
 | 알림 받기 / 알림 소리 / 메시지 미리보기 | 끄고 켤 수 있습니다. 미리보기를 끄면 내용 대신 "새 메시지가 도착했습니다."가 나옵니다. |
 | 대화를 새 창에서 열기 | 끄면 예전처럼 메인 창 안에서 대화가 열립니다. |
-| 보고 있을 때만 읽음 처리 | 켜져 있으면 창에 포커스가 없을 때 새 메시지가 읽음으로 표시되지 않습니다. 끄면 Instagram 웹과 같습니다. |
+| 보고 있을 때만 읽음 처리 | 켜져 있으면 창이 떠 있어도 포커스가 없으면 새 메시지가 읽음으로 표시되지 않고, 창을 클릭하면 읽음이 됩니다. 끄면 Instagram 웹과 같습니다. |
 | DM 화면만 보기 | 켜져 있으면 홈·검색·릴스 메뉴 막대를 숨깁니다. 피드로 가고 싶으면 끕니다. |
 | Windows 시작 시 실행 | 로그인하면 트레이로 조용히 시작합니다. |
 | 보기 → 확대 · 축소 · 원래 크기 | Instagram 화면 배율 |
@@ -135,10 +136,10 @@ flowchart LR
 <details>
 <summary><b>팝업이 안 떠요</b></summary>
 
-1. 메인 창을 보고 있으면 팝업을 띄우지 않습니다. 창을 숨기거나 다른 창을 앞에 둔 채로 확인하세요.
+1. 메인 창이 화면에 떠 있으면(다른 창 뒤에 있어도) 팝업을 띄우지 않습니다. 창을 X로 트레이에 숨기거나 최소화한 채로 확인하세요.
 2. 메뉴에서 **알림 받기**가 켜져 있는지, **알림 테스트**로 팝업이 뜨는지 봅니다.
 3. **알림 경로 점검**으로 감시 창이 받은편지함을 읽고 있는지 확인합니다.
-4. **로그 파일 열기**에서 `팝업 생략` 줄이 있으면 그 이유(`off`, `focus`, `dup`)를 봅니다.
+4. **로그 파일 열기**에서 `팝업 생략` 줄이 있으면 그 이유(`off`, `main-shown`, `chat-shown`, `dup`)를 봅니다.
 </details>
 
 <details>

@@ -10,6 +10,7 @@ const {
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { threadIdOf, isInstagram, isMetaLogin, popupSkipReason, chatNavAction } = require('./logic');
 
 const INBOX_URL = 'https://www.instagram.com/direct/inbox/';
 // igView, 감시 창, 로그인 창은 모두 partition 'persist:instagram'을 쓴다.
@@ -202,11 +203,18 @@ function createMainWindow() {
   mainWindow.webContents.on('did-finish-load', sendTitlebarState);
 
   let lastMainUrl = '';
+  let homeFixAt = 0;
   const onMainNavigate = (_e, url) => {
     if (lastMainUrl.includes('/accounts/') && !url.includes('/accounts/')) reloadWatcherSoon();
     lastMainUrl = url;
     const p = new URL(url).pathname;
-    if (/^\/(accounts|challenge|direct)/.test(p)) log('메인 이동', p.replace(/\/t\/[^/]+/, '/t/ID'));
+    if (/^\/(accounts|challenge|direct)/.test(p) || p === '/') log('메인 이동', p.replace(/\/t\/[^/]+/, '/t/ID'));
+    // DM만 보기에서는 메뉴 막대가 숨겨져 홈(피드)에 오면 DM으로 돌아갈 길이 없다. 받은편지함으로 되돌린다(10초에 한 번만, 되풀이 방지)
+    if (p === '/' && settings.dmOnly && Date.now() - homeFixAt > 10000) {
+      homeFixAt = Date.now();
+      wc.loadURL(INBOX_URL);
+      return;
+    }
     // 받은편지함 사진 클릭을 막지 못해 스토리가 열렸으면 되돌린다
     if (p.startsWith('/stories/') && Date.now() - avatarClickAt < 1500) {
       avatarClickAt = 0;
@@ -223,7 +231,10 @@ function createMainWindow() {
 
   // 읽음 막기: 메인 창에 대화가 열려 있을 때("대화를 새 창에서 열기"를 껐을 때)만 포커스를 따른다.
   // 받은편지함에서는 손대지 않는다(숨김으로 속이면 Instagram이 페이지 알림을 더 띄워 팝업이 겹칠 수 있음).
-  wc.on('dom-ready', () => installReadGuard(wc));
+  wc.on('dom-ready', () => {
+    installReadGuard(wc);
+    setMainActive(); // 설치 직후는 "보임"이라 바로 실제 상태로 맞춘다(did-finish-load까지 기다리면 그사이 읽음이 될 수 있음)
+  });
   const setMainActive = () => setPageActive(wc, 'main', !settings.readOnFocus || mainWindow.isFocused() || !threadIdOf(wc.getURL()));
   ['focus', 'blur'].forEach((ev) => mainWindow.on(ev, setMainActive));
   ['did-navigate', 'did-navigate-in-page', 'did-finish-load'].forEach((ev) => wc.on(ev, setMainActive));
@@ -370,14 +381,16 @@ function createWatcherWindow() {
       watcherRetryTimer = setTimeout(() => watcherWindow && !watcherWindow.isDestroyed() && watcherWindow.loadURL(INBOX_URL), 60000);
     }
   });
-  // 팝업 클릭으로 감시 창이 대화 줄을 눌렀으면(watcher:open) 그 대화를 채팅 창으로 열고 감시 창은 받은편지함으로 돌린다
-  watcherWindow.webContents.on('did-navigate-in-page', (_e, url) => {
-    if (!pendingOpen || !threadIdOf(url)) return;
-    openChat(url);
-    const wc = watcherWindow.webContents;
-    if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-    else wc.loadURL(INBOX_URL);
-  });
+  // 감시 창은 늘 "보임"이라 대화 화면에 머물면 그 대화의 새 메시지가 오는 즉시 읽음이 된다. 그래서 대화로 가면 언제나 받은편지함을 다시 불러온다
+  // (goBack은 주소만 돌아가고 대화가 선택된 채 남을 수 있음, 11번). 팝업 클릭(watcher:open)으로 간 것이면 그 대화를 채팅 창으로 연다.
+  const onWatcherThread = (_e, url) => {
+    if (!threadIdOf(url)) return;
+    log('감시 창 대화 이동', { pending: !!pendingOpen });
+    if (pendingOpen) openChat(url);
+    watcherWindow.loadURL(INBOX_URL);
+  };
+  watcherWindow.webContents.on('did-navigate', onWatcherThread);
+  watcherWindow.webContents.on('did-navigate-in-page', onWatcherThread);
 
   // 메모리 누수 방지를 위해 3시간마다 새로고침
   setInterval(() => watcherWindow && !watcherWindow.isDestroyed() && watcherWindow.loadURL(INBOX_URL), 3 * 60 * 60 * 1000);
@@ -418,26 +431,6 @@ ipcMain.on('watcher:selftest-result', async (_e, r) => {
 function reloadWatcherSoon() {
   clearTimeout(watcherRetryTimer);
   watcherRetryTimer = setTimeout(() => watcherWindow && !watcherWindow.isDestroyed() && watcherWindow.loadURL(INBOX_URL), 3000);
-}
-
-function isInstagram(url) {
-  try {
-    const h = new URL(url).hostname;
-    return h === 'instagram.com' || h.endsWith('.instagram.com');
-  } catch {
-    return false;
-  }
-}
-
-// 페이스북·Meta 계정 로그인과 2단계 인증 흐름은 창 안에서 허용
-function isMetaLogin(url) {
-  try {
-    const h = new URL(url).hostname;
-    return h.endsWith('facebook.com') || h.endsWith('accountscenter.instagram.com')
-      || h === 'meta.com' || h.endsWith('.meta.com') || h.endsWith('fbcdn.net');
-  } catch {
-    return false;
-  }
 }
 
 function showMain(url) {
@@ -497,15 +490,6 @@ const MAX_CHATS = 4;
 const chatWindows = new Map(); // thread id → 창
 let warmChat = null; // 받은편지함을 미리 불러 둔 숨은 채팅 창. 열 때 페이지를 처음부터 받는 시간을 줄인다
 let pendingOpen = 0; // 팝업 클릭으로 대화를 찾는 중이면 마감 시각 (openChat이 열면 0)
-
-function threadIdOf(url) {
-  try {
-    const m = /^\/direct\/t\/([\w.-]+)/.exec(new URL(url).pathname);
-    return m ? m[1] : '';
-  } catch {
-    return '';
-  }
-}
 
 const threadUrl = (id) => `https://www.instagram.com/direct/t/${id}/`;
 const isChatContents = (wc) => [...chatWindows.values(), warmChat]
@@ -591,6 +575,7 @@ function createChatWindow(loadUrl, chatId) {
   win.on('show', () => {
     win.shownAt = Date.now();
     log('채팅 창 표시');
+    setActive(); // 떠도 포커스를 못 받았으면(Windows가 앞으로 가져오기를 막는 경우) 숨김으로 둔다
   });
   win.on('closed', () => {
     if (chatWindows.get(win.chatId) === win) chatWindows.delete(win.chatId);
@@ -608,7 +593,10 @@ function createChatWindow(loadUrl, chatId) {
   if (chatId) setTimeout(showChat, 3000); // ready-to-show가 안 와도 창이 숨은 채 남지 않게
 
   // 포커스가 없으면 페이지에 숨겨진 것으로 알려 읽음 처리를 막는다 (installReadGuard / setPageActive)
-  wc.on('dom-ready', () => installReadGuard(wc));
+  wc.on('dom-ready', () => {
+    installReadGuard(wc);
+    setActive(); // 설치 직후는 "보임"이라 바로 실제 상태로 맞춘다. 늦으면 포커스 없이 떠 있기만 해도 읽음이 됐다
+  });
   const setActive = () => setPageActive(wc, 'chat', !settings.readOnFocus || win.isFocused());
   win.setActive = setActive;
   win.on('focus', setActive);
@@ -631,17 +619,15 @@ function createChatWindow(loadUrl, chatId) {
       return;
     }
     log('채팅 창 이동', p.replace(/\/t\/[^/]+/, '/t/ID'));
-    if (p.startsWith('/accounts/') || p.startsWith('/challenge')) return;
-    if (p.startsWith('/direct/inbox')) {
-      // 막 열린 창이 받은편지함을 거쳐 가는 경우가 있어(로그상 창이 뜨기도 전에 닫힘) 그때는 대화를 한 번 다시 불러온다.
-      // 창이 떠서 3초 넘게 지난 뒤의 받은편지함 이동만 ← 버튼으로 보고 닫는다.
-      if (!win.shownAt || Date.now() - win.shownAt < 3000) {
-        if (!win.retried) {
-          win.retried = true;
-          wc.loadURL(threadUrl(win.chatId));
-        }
-        return;
-      }
+    // 판정은 logic.js chatNavAction (막 열린 창이 받은편지함·홈을 거쳐 가면 다시 불러옴, 3초 뒤 받은편지함은 ← 버튼으로 보고 닫음)
+    const action = chatNavAction(p, !win.shownAt || Date.now() - win.shownAt < 3000, !!win.retried);
+    if (action === 'stay') return;
+    if (action === 'retry') {
+      win.retried = true;
+      wc.loadURL(threadUrl(win.chatId));
+      return;
+    }
+    if (action === 'close') {
       win.close();
       return;
     }
@@ -762,12 +748,17 @@ function showPopup(data) {
     }
     return;
   }
-  if (!settings.notify) return log('팝업 생략', { reason: 'off' });
-  // 창을 보고 있는 중이면 팝업을 띄우지 않는다
-  if (mainWindow && mainWindow.isVisible() && mainWindow.isFocused()) return log('팝업 생략', { reason: 'focus' });
-  // 그 대화의 채팅 창을 보고 있어도 띄우지 않는다 (화면 읽기 알림은 주소가 없을 수 있어 그때는 띄움)
-  const chat = [...chatWindows.entries()].find(([, w]) => !w.isDestroyed() && w.isFocused());
-  if (chat && `${data.tag} ${data.url}`.includes(chat[0])) return log('팝업 생략', { reason: 'chat-focus' });
+  // 창이 화면에 떠 있으면(포커스가 없어도) 띄우지 않는다. 트레이로 숨기거나 최소화했을 때만 띄운다 (logic.js popupSkipReason)
+  const shown = (w) => !!w && !w.isDestroyed() && w.isVisible() && !w.isMinimized();
+  const skip = popupSkipReason({
+    notify: settings.notify,
+    force: data.force,
+    mainShown: shown(mainWindow),
+    chats: [...chatWindows].map(([id, w]) => [id, shown(w)]),
+    tag: data.tag,
+    url: data.url,
+  });
+  if (skip) return log('팝업 생략', { reason: skip });
 
   if (same) {
     if (kind === 'typing') {
@@ -925,8 +916,12 @@ ipcMain.on('dm:unread', (_e, count) => {
 // 대화 목록 구조(메시지 내용 없이 태그·글자 수만)를 파일로 저장
 ipcMain.on('watcher:dump-result', (_e, result) => {
   const file = path.join(app.getPath('desktop'), 'InstaDM-진단.json');
-  fs.writeFileSync(file, JSON.stringify(result, null, 2));
-  shell.showItemInFolder(file);
+  try {
+    fs.writeFileSync(file, JSON.stringify(result, null, 2));
+    shell.showItemInFolder(file);
+  } catch (e) {
+    log('진단 파일 저장 실패', e.code || e.message); // 바탕화면이 OneDrive 잠금 등으로 막혀도 메인 프로세스 오류 창이 뜨지 않게
+  }
 });
 
 function flashIfHidden() {
@@ -999,9 +994,8 @@ function menuTemplate() {
     {
       label: '알림 테스트',
       click: () => {
-        const wasFocused = mainWindow && mainWindow.isFocused();
-        if (wasFocused) mainWindow.blur();
         showPopup({
+          force: true,
           id: 0,
           title: '테스트',
           body: '이렇게 오른쪽 아래에 DM 알림이 떠요 👋',
