@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Instagram</title>
+<!-- 가짜 받은편지함. 실제 Instagram처럼 대화 줄에 링크가 없는 div[role=button] 구조(11-04 진단 파일 기준).
+     이름·내용은 지어낸 것. 테스트는 window.__setRow로 줄을 바꿔 새 메시지·입력 중·시간 변화를 흉내 낸다. -->
+<style>
+  body { margin: 0; font: 14px sans-serif; }
+  .app { display: flex; height: 100vh; }
+  .nav { width: 72px; height: 100vh; display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+  .nav a { display: block; height: 40px; }
+  .list { width: 360px; height: 100vh; overflow: auto; }
+  .row { display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 16px; cursor: pointer; }
+  .row img { width: 56px; height: 56px; border-radius: 50%; }
+  .row span { display: block; font-weight: 400; }
+  .row span.unread { font-weight: 700; }
+  .main { flex: 1; height: 100vh; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="nav">
+    <a href="/">홈</a>
+    <a href="/explore/">탐색</a>
+    <a href="/reels/">릴스</a>
+    <a href="/direct/inbox/">메시지</a>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="main"></div>
+</div>
+<script>
+  const PIC = 'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+  const rows = [
+    { id: '1001', name: 'friend_a', preview: '내일 봐 · 3분', unread: false },
+    { id: '1002', name: 'friend_b', preview: '사진 고마워 · 1시간', unread: false },
+    { id: '1003', name: 'friend_c', preview: '나: 응 알겠어 · 2일', unread: false },
+    { id: '1004', name: 'friend_d', preview: '처음부터 안 읽은 것 · 5분', unread: true },
+  ];
+  function render() {
+    const list = document.getElementById('list');
+    list.innerHTML = '';
+    for (const r of rows) {
+      const el = document.createElement('div');
+      el.setAttribute('role', 'button');
+      el.className = 'row';
+      el.dataset.id = r.id;
+      el.innerHTML = '<img alt=""><div><span class="name"></span><span class="pv"></span></div>';
+      el.querySelector('img').src = PIC;
+      el.querySelector('.name').textContent = r.name;
+      el.querySelector('.pv').textContent = r.preview;
+      if (r.unread) el.querySelector('.pv').classList.add('unread');
+      el.addEventListener('click', () => history.pushState({}, '', '/direct/t/' + r.id + '/'));
+      list.appendChild(el);
+    }
+  }
+  // 줄 내용을 바꾸고 맨 위로 올린다(새 메시지가 오면 Instagram도 그 대화를 위로 올림)
+  window.__setRow = (name, preview, unread) => {
+    const i = rows.findIndex((r) => r.name === name);
+    const r = rows.splice(i, 1)[0];
+    Object.assign(r, { preview, unread });
+    rows.unshift(r);
+    render();
+  };
+  render();
+</script>
+</body>
+</html>

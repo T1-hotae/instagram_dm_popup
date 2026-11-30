@@ -231,11 +231,9 @@ function createMainWindow() {
 
   // 읽음 막기: 메인 창에 대화가 열려 있을 때("대화를 새 창에서 열기"를 껐을 때)만 포커스를 따른다.
   // 받은편지함에서는 손대지 않는다(숨김으로 속이면 Instagram이 페이지 알림을 더 띄워 팝업이 겹칠 수 있음).
-  wc.on('dom-ready', () => {
-    installReadGuard(wc);
-    setMainActive(); // 설치 직후는 "보임"이라 바로 실제 상태로 맞춘다(did-finish-load까지 기다리면 그사이 읽음이 될 수 있음)
-  });
-  const setMainActive = () => setPageActive(wc, 'main', !settings.readOnFocus || mainWindow.isFocused() || !threadIdOf(wc.getURL()));
+  // 처음 상태는 preload가 문서 시작 때 wc.readActive로 받는다(read-guard:init)
+  wc.readActive = () => !settings.readOnFocus || mainWindow.isFocused() || !threadIdOf(wc.getURL());
+  const setMainActive = () => setPageActive(wc, 'main', wc.readActive());
   ['focus', 'blur'].forEach((ev) => mainWindow.on(ev, setMainActive));
   ['did-navigate', 'did-navigate-in-page', 'did-finish-load'].forEach((ev) => wc.on(ev, setMainActive));
   mainWindow.setMainActive = setMainActive;
@@ -448,10 +446,12 @@ function showMain(url) {
 // 이 창이 화면에 떠 있으면 visible이라 읽음이 되어 버린다. 그래서 포커스가 없으면 페이지 세계의
 // document.visibilityState·hidden·hasFocus()를 숨김 값으로 바꾸고 visibilitychange를 보낸다.
 // 포커스가 돌아오면 원래 값으로 돌리고 다시 보내서 그때 읽음이 된다(카카오톡처럼 창을 봐야 읽음).
-// executeJavaScript는 페이지 세계에서 돌므로 preload 없이 채팅 창과 igView 둘 다 여기서 한 번에 다룬다.
-const READ_GUARD_JS = `(() => {
+// 코드와 상태는 여기서만 정하고, 넣는 일은 chat·instagram preload가 문서 시작 때 한다(read-guard:init, 동기 IPC).
+// main의 webContents.executeJavaScript는 페이지를 다 불러온 뒤에야 돌아서(3층 테스트로 확인, 11-30), 그 전에
+// 그려진 대화는 포커스가 없어도 읽음이 됐다. 상태 변경도 같은 이유로 IPC(read-guard:active)로 보내 preload가 바로 적용한다.
+const readGuardJs = (startActive) => `(() => {
   if (window.__instaDMActive) return;
-  let active = true;
+  let active = ${startActive ? 'true' : 'false'};
   const proto = Document.prototype;
   const realVis = Object.getOwnPropertyDescriptor(proto, 'visibilityState').get;
   const realHidden = Object.getOwnPropertyDescriptor(proto, 'hidden').get;
@@ -469,14 +469,18 @@ const READ_GUARD_JS = `(() => {
   };
 })();`;
 
-function installReadGuard(wc) {
-  wc.executeJavaScript(READ_GUARD_JS).catch(() => {});
-}
+// preload가 문서 시작 때 부른다. wc.readActive = 창마다 "지금 보이는 상태로 둘지" 계산 (없으면 막지 않음)
+ipcMain.on('read-guard:init', (e) => {
+  const wc = e.sender;
+  const on = typeof wc.readActive === 'function' ? wc.readActive() : true;
+  wc.pageActive = on;
+  e.returnValue = readGuardJs(on);
+});
 
 // on = 페이지가 "보이는 상태"로 동작할지. 바뀔 때만 로그 (win: 'chat' | 'main')
 function setPageActive(wc, win, on) {
   if (wc.isDestroyed()) return;
-  wc.executeJavaScript(`window.__instaDMActive && window.__instaDMActive(${on ? 'true' : 'false'})`).catch(() => {});
+  wc.send('read-guard:active', on);
   if (wc.pageActive !== on) {
     wc.pageActive = on;
     log('읽음 막기', { win, active: on });
@@ -592,12 +596,9 @@ function createChatWindow(loadUrl, chatId) {
   win.once('ready-to-show', showChat);
   if (chatId) setTimeout(showChat, 3000); // ready-to-show가 안 와도 창이 숨은 채 남지 않게
 
-  // 포커스가 없으면 페이지에 숨겨진 것으로 알려 읽음 처리를 막는다 (installReadGuard / setPageActive)
-  wc.on('dom-ready', () => {
-    installReadGuard(wc);
-    setActive(); // 설치 직후는 "보임"이라 바로 실제 상태로 맞춘다. 늦으면 포커스 없이 떠 있기만 해도 읽음이 됐다
-  });
-  const setActive = () => setPageActive(wc, 'chat', !settings.readOnFocus || win.isFocused());
+  // 포커스가 없으면 페이지에 숨겨진 것으로 알려 읽음 처리를 막는다. 처음 상태는 preload가 문서 시작 때 받는다(read-guard:init)
+  wc.readActive = () => !settings.readOnFocus || win.isFocused();
+  const setActive = () => setPageActive(wc, 'chat', wc.readActive());
   win.setActive = setActive;
   win.on('focus', setActive);
   win.on('blur', setActive);

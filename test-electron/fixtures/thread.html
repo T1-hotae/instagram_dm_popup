@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Instagram</title>
+<!-- 가짜 대화 화면. 왼쪽 메뉴 막대 + 대화 목록 열 + 대화(헤더·메시지·입력창).
+     window.__arrive()는 "새 메시지가 왔을 때 Instagram이 읽음 처리를 할지" 판단에 쓰는 값(보임·포커스)을 돌려준다.
+     주소에 /bounce/가 있으면 첫 번째 불러오기 때 홈(/)으로 튕긴다(채팅 창이 홈으로 가던 문제 재현). -->
+<style>
+  body { margin: 0; font: 14px sans-serif; }
+  .app { display: flex; height: 100vh; }
+  .nav { width: 72px; height: 100vh; }
+  .nav a { display: block; height: 40px; }
+  .list { width: 300px; height: 100vh; }
+  .chat { flex: 1; height: 100vh; display: flex; flex-direction: column; }
+  .head { height: 60px; }
+  .msgs { flex: 1; }
+  .input { height: 44px; border: 1px solid #ccc; margin: 8px; }
+</style>
+<script>
+  if (location.pathname.includes('/bounce/') && !sessionStorage.getItem('bounced')) {
+    sessionStorage.setItem('bounced', '1');
+    location.replace('/');
+  }
+</script>
+</head>
+<body>
+<div class="app">
+  <div class="nav" id="nav">
+    <a href="/">홈</a>
+    <a href="/explore/">탐색</a>
+    <a href="/reels/">릴스</a>
+  </div>
+  <div class="list" id="list">대화 목록</div>
+  <div class="chat">
+    <div class="head">friend</div>
+    <div class="msgs">메시지</div>
+    <div class="input" id="box" role="textbox" contenteditable="true"></div>
+  </div>
+</div>
+<!-- 실제 Instagram처럼 불러오기 완료(did-finish-load)가 화면 그리기보다 늦게 오게 하는 느린 이미지 -->
+<img src="/slow.gif" alt="" style="display:none">
+<script>
+  // "메시지를 받아 그린 순간"의 상태. 불러오기 완료 전이므로 여기서 보임이면 실제로는 읽음이 된다
+  document.addEventListener('DOMContentLoaded', () => setTimeout(() => { window.__firstRender = window.__arrive(); }, 300));
+  window.__visEvents = 0;
+  document.addEventListener('visibilitychange', () => { window.__visEvents += 1; });
+  window.__arrive = () => ({ vis: document.visibilityState, hidden: document.hidden, focus: document.hasFocus(), guard: typeof window.__instaDMActive, t: Math.round(performance.now()) });
+</script>
+</body>
+</html>

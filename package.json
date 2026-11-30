@@ -7,6 +7,9 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
+    "test:dom": "electron test-electron/dom.js",
+    "test:app": "electron test-electron/app.js",
+    "test:all": "npm test && npm run test:dom && npm run test:app",
     "test-popup": "electron . --hidden --test-popup",
     "icon": "powershell -ExecutionPolicy Bypass -File scripts/make-icon.ps1",
     "dist": "electron-builder --win nsis",

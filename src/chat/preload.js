@@ -1,10 +1,16 @@
 // 채팅 창(대화 하나만 띄운 창)에 붙는 preload.
 // 대화 헤더·메시지·입력창만 남기고 왼쪽 메뉴, 대화 목록, 하단 탭바를 숨긴다.
 // Instagram 클래스 이름은 자주 바뀌므로 모양과 위치로 판정한다. 판정이 빗나가면 숨기지 못할 뿐 채팅은 그대로 된다.
-// 숨기기는 DOM만 만지므로 isolated world에서 한다. 읽음 막기(포커스 없으면 숨김으로 보이기)는 main.js의
-// installReadGuard/setPageActive가 페이지 세계에 직접 넣는다. 여기에 다시 넣지 않는다.
+// 숨기기는 DOM만 만지므로 isolated world에서 한다.
 // 메뉴 막대 숨기기(hide, hideNav)는 instagram/preload.js에도 같은 코드가 있다. 판정을 고치면 둘 다 고친다.
-const { ipcRenderer } = require('electron');
+const { ipcRenderer, webFrame } = require('electron');
+
+// 읽음 막기(포커스 없으면 숨김으로 보이기): 코드와 상태는 main.js(readGuardJs·setPageActive)가 정하고, 여기서는 넣기만 한다.
+// 페이지 스크립트보다 먼저여야 해서 문서 시작 때 넣는다. instagram/preload.js에도 같은 두 줄이 있다.
+try { webFrame.executeJavaScript(ipcRenderer.sendSync('read-guard:init')); } catch { /* 못 막을 뿐 채팅은 된다 */ }
+ipcRenderer.on('read-guard:active', (_e, on) => {
+  webFrame.executeJavaScript(`window.__instaDMActive && window.__instaDMActive(${on ? 'true' : 'false'})`).catch(() => {});
+});
 
 const HIDDEN = 'data-insta-dm-hidden';
 

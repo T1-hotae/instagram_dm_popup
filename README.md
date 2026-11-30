@@ -59,6 +59,9 @@ npm start
 |---|---|
 | `npm start` | 앱 실행 |
 | `npm test` | 판정 로직 테스트 (`test/`, Node 내장 테스트) |
+| `npm run test:dom` | 진짜 preload를 가짜 Instagram 화면에 붙여 보는 화면 판정 테스트 |
+| `npm run test:app` | 앱 전체를 가짜 Instagram으로 띄워 보는 창 흐름 테스트 (실제 계정·네트워크 안 씀) |
+| `npm run test:all` | 위 세 가지 모두 (릴리스 전에 자동으로 돎) |
 | `npm run test-popup` | 로그인 없이 알림 팝업 모양만 확인 |
 | `npm run dist` | 설치 파일(NSIS) 만들기 → `dist/` |
 | `npm run dist:portable` | 설치 없이 실행하는 portable .exe 만들기 |

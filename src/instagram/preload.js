@@ -21,6 +21,12 @@ ipcRenderer.on('dm:click', (_e, id) => {
   if (typeof clickHandler === 'function') clickHandler(id);
 });
 
+// 읽음 막기: 코드와 상태는 main.js(readGuardJs·setPageActive)가 정하고, 여기서는 문서 시작 때 넣기만 한다(chat/preload.js와 같음)
+try { webFrame.executeJavaScript(ipcRenderer.sendSync('read-guard:init')); } catch { /* 못 막을 뿐 페이지는 된다 */ }
+ipcRenderer.on('read-guard:active', (_e, on) => {
+  webFrame.executeJavaScript(`window.__instaDMActive && window.__instaDMActive(${on ? 'true' : 'false'})`).catch(() => {});
+});
+
 // 페이지(main world)에서 실행되는 코드: Notification 교체
 webFrame.executeJavaScript(`(() => {
   const bridge = window.__instaDM;

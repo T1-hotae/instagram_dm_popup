@@ -39,7 +39,7 @@ jobs:
         if: steps.ver.outputs.skip != 'true'
         run: |
           npm ci
-          npm test
+          npm run test:all
           npx electron-builder --win nsis --publish never
 
       - name: 릴리스 올리기
